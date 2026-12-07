@@ -258,3 +258,59 @@ func TestLab009SourceWalkthrough(t *testing.T) {
 		t.Fatalf("walkthrough items: %#v", items)
 	}
 }
+
+func TestLab016FileAttributeDispatch(t *testing.T) {
+	input := "```markdown {file=\"README.md\"}\n# Docs\n```\n```yaml {file=\"config.yaml\"}\nport: 8080\n```\n```bash {file=\"setup.sh\" terminal=true overwrite=true}\nexit 99\n```\n```sh {terminal=true}\nprintf ok\n```\n```go\npackage ignored\n```\n"
+	commands, err := ParseLab([]byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commands) != 4 {
+		t.Fatalf("commands: %#v", commands)
+	}
+	root := t.TempDir()
+	var records []CommandLog
+	for i, want := range []string{"README.md", "config.yaml", "setup.sh", ""} {
+		c := commands[i]
+		if c.File != want {
+			t.Fatalf("file = %q, want %q", c.File, want)
+		}
+		var record CommandLog
+		if want != "" {
+			record = writeSource(c, root, root)
+			data, err := os.ReadFile(filepath.Join(root, want))
+			if err != nil || string(data) != c.Script+"\n" {
+				t.Fatalf("file %s: %q, %v", want, data, err)
+			}
+		} else {
+			record = executeLabShell(context.Background(), c.Script, root)
+		}
+		if record.ExitCode != 0 {
+			t.Fatalf("record: %#v", record)
+		}
+		records = append(records, record)
+	}
+	if !commands[2].Overwrite || records[3].Stdout != "ok" {
+		t.Fatal("overwrite or shell dispatch failed")
+	}
+	matched, err := BindLab(commands, records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := RewriteLab([]byte(input), commands, matched, "record.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := ParseWalkthrough(bound, records, "record.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 4 {
+		t.Fatalf("items: %#v", items)
+	}
+	for i, item := range items {
+		if item.SourceFile != commands[i].File {
+			t.Fatalf("item: %#v", item)
+		}
+	}
+}

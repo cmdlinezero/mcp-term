@@ -275,7 +275,7 @@ releases. Do not reuse or move a published version tag.
 ## Markdown lab ingestion (CHANGE-005B)
 
 `lab-import` is an optional adapter for Hugo-style Markdown labs. It finds
-`bash`/`sh` fences with `terminal=true` (including those inside `{{< step >}}`
+fences with `file="path"` or `bash`/`sh` fences with `terminal=true` (including those inside `{{< step >}}`
 shortcodes), leaves other Markdown unchanged, and replaces legacy `cmd-id`
 attributes with real `command-id` values from JSONL execution records.
 
@@ -285,7 +285,12 @@ attributes with real `command-id` values from JSONL execution records.
 ./mcp-term lab-import --input import-export.md --log docker-lab.jsonl
 ```
 
-The importer executes each `terminal=true` `bash`/`sh` fence in document order
+A nonempty `file="path"` attribute takes precedence over the language and
+`terminal` attributes: the fence body is written to a workspace-relative file,
+not executed. Existing files require `overwrite=true`. For example,
+` ```markdown {file="README.md"} ` writes documentation without `terminal=true`.
+
+The importer processes file writes and `terminal=true` `bash`/`sh` fences in document order
 through the canonical executor and writes a **new** JSONL recording. It records
 stdout, stderr, exit status, duration and execution ID, including failures.
 Nonzero exits do not prevent subsequent fences from running; after recording all

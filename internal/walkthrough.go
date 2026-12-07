@@ -73,7 +73,7 @@ func ParseWalkthrough(data []byte, entries []CommandLog, logPath string) ([]Walk
 				if m == nil {
 					continue
 				}
-				if !terminalAttr.MatchString(fenceAttrs(m)) {
+				if !activeFence(fenceAttrs(m)) {
 					if kind := strings.ToLower(m[2]); kind == "info" || kind == "warn" || kind == "hint" {
 						body := strings.TrimSpace(strings.Join(script, "\n"))
 						if body != "" {
@@ -98,12 +98,12 @@ func ParseWalkthrough(data []byte, entries []CommandLog, logPath string) ([]Walk
 					return nil, fmt.Errorf("line %d: command-id %q not found in recording", startLine, id[1])
 				}
 				expected := strings.Join(script, "\n")
-				if m[2] != "bash" && m[2] != "sh" {
-					dest := destAttr.FindStringSubmatch(fenceAttrs(m))
-					if dest == nil {
-						return nil, fmt.Errorf("line %d: source block requires file=", startLine)
-					}
-					expected = sourceScript(LabCommand{Script: normalizeLabScript(expected), File: dest[1]})
+				sourceFile := ""
+				if dest := destAttr.FindStringSubmatch(fenceAttrs(m)); dest != nil {
+					sourceFile = dest[1]
+					expected = sourceScript(LabCommand{Script: normalizeLabScript(expected), File: sourceFile})
+				} else if m[2] != "bash" && m[2] != "sh" {
+					return nil, fmt.Errorf("line %d: source block requires file=", startLine)
 				}
 				if normalizeLabScript(expected) != normalizeLabScript(recordedScript(e)) {
 					return nil, fmt.Errorf("line %d: command text differs from recorded execution %q", startLine, id[1])
@@ -119,10 +119,6 @@ func ParseWalkthrough(data []byte, entries []CommandLog, logPath string) ([]Walk
 					if err != nil || delay < 0 {
 						return nil, fmt.Errorf("line %d: invalid typing duration %q", startLine, attr[1])
 					}
-				}
-				sourceFile := ""
-				if m[2] != "bash" && m[2] != "sh" {
-					sourceFile = destAttr.FindStringSubmatch(fenceAttrs(m))[1]
 				}
 				items = append(items, WalkthroughItem{Record: &copyRecord, TypingDelay: delay, TypingSet: typingSet, SourceFile: sourceFile})
 				continue
