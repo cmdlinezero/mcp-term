@@ -27,6 +27,7 @@ type LabCommand struct {
 	Language       string
 	File           string
 	Overwrite      bool
+	Timeout        time.Duration
 	InterruptAfter time.Duration
 }
 
@@ -202,7 +203,7 @@ func ExecuteLab(ctx context.Context, commands []LabCommand, logger *Logger) ([]C
 				e.Stdout = ""
 			}
 		} else {
-			e = executeLabShell(ctx, c.Script, cwd)
+			e = executeLabShell(ctx, c.Script, cwd, c.Timeout)
 		}
 		if err := logger.Write(e); err != nil {
 			return nil, fmt.Errorf("line %d: persist execution: %w", c.Line, err)
@@ -298,12 +299,17 @@ func writeSource(c LabCommand, root, cwd string) CommandLog {
 	return newLabRecord("sh", args, start, 0, "", "")
 }
 
-func executeLabShell(ctx context.Context, script, cwd string) CommandLog {
+func executeLabShell(ctx context.Context, script, cwd string, overrides ...time.Duration) CommandLog {
 	start := time.Now()
-	cctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
+	timeout := DefaultTimeout
+	if len(overrides) > 0 && overrides[0] > 0 {
+		timeout = overrides[0]
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "sh", "-c", script)
 	cmd.Dir = cwd
+	configureLabCancellation(cmd)
 	var stdout, stderr limitedBuffer
 	stdout.limit = MaxOutputBytes
 	stderr.limit = MaxOutputBytes

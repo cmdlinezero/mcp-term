@@ -336,6 +336,75 @@ go version
 actual JSONL record `id`, not the old `cmd-id`. Keep the referenced JSONL file
 available to the Markdown renderer. The importer does not implement a renderer.
 
+### Lab authoring conventions
+
+Follow these conventions to keep Markdown labs explicit, repeatable and easy
+to test and troubleshoot.
+
+- **Directory changes:** Use a standalone `cd path` terminal fence. The importer
+  recognises a standalone `cd` and updates the working directory for subsequent
+  commands and file writes. Use directory names without spaces for this form.
+- **Command chaining:** Use `&&` for related operations within a single fence.
+  Do not combine `cd` with other commands when the directory change needs to
+  persist. A compound command runs in a separate shell and does not update
+  the importer's working directory.
+- **Shell state:** Each ordinary terminal fence runs in a separate `sh -c`
+  process. Environment variables, shell functions and virtual environment
+  activation do not persist across fences. Use explicit executable paths such
+  as `.venv/bin/python` or `.venv/bin/pip`. Prefer POSIX shell syntax.
+- **File creation (CHANGE-016):** Use `file="path"` with any fence language.
+  Paths are resolved relative to the current lab working directory, subject
+  to workspace restrictions. The language identifies the content, not the
+  action. A file destination takes precedence over `terminal=true`.
+- **Shell execution:** Use `bash` or `sh` fences with `terminal=true` and no
+  `file` attribute. Ordinary unmarked fences remain illustrative examples.
+- **File replacement:** Specify `overwrite=true` explicitly when an existing
+  file should be replaced. Do not enable overwrite unless intended.
+
+#### Example: Python project setup
+
+````markdown
+```bash {terminal=true}
+mkdir -p 02-adk-python-rag-agent
+```
+
+```bash {terminal=true}
+cd 02-adk-python-rag-agent
+```
+
+```bash {terminal=true}
+python -m venv .venv && .venv/bin/python -m pip install "google-adk>=2.0.0" litellm
+```
+
+```markdown {file="README.md"}
+# ADK Python RAG agent
+
+Project documentation.
+```
+
+```python {file="agent.py"}
+print("Hello from the agent")
+```
+
+```bash {terminal=true}
+.venv/bin/python agent.py
+```
+````
+
+Both files are written in `02-adk-python-rag-agent`. The standalone `cd`
+keeps the working directory transition explicit in the lab and its recording.
+For repeat runs, use a fresh workspace or explicitly allow replacement of
+files that are intended to be regenerated.
+
+Avoid the following form when later fences depend on the directory change:
+
+```sh
+cd 02-adk-python-rag-agent && python -m venv .venv
+```
+
+This is valid shell syntax, but the directory change is local to that shell
+process and is not retained by the importer for subsequent file writes.
+
 ### Automated end-to-end regression (CHANGE-005C)
 
 `go test ./...` includes CLI-level integration tests for Markdown command
@@ -479,12 +548,33 @@ agg tutorial-smooth.cast tutorial-smooth.gif
 renderer frame rate.
 
 
-## Planned: timed commands and scripted interactive sessions (CHANGE-017)
+## Per-fence execution deadlines (CHANGE-017)
 
-> **Status: design proposal — not implemented in the current CLI.** The examples
-> below describe the intended CHANGE-017 behavior. Do not expect `lab-import`
-> to recognize these attributes or interaction blocks until the corresponding
-> implementation and tests are merged.
+Ordinary shell fences default to a 30-second execution deadline. For slow
+operations, specify a positive Go duration up to 24h:
+
+````markdown
+```bash {terminal=true timeout="10m"}
+.venv/bin/python -m pip install "google-adk>=2.0.0" litellm
+```
+````
+
+The override applies only to that fence. Commands that finish early return
+immediately; exceeding the deadline is a failure (exit code -1). Parent
+context cancellation still takes precedence. On supported Unix systems the
+shell process group is killed on cancellation; detached processes may escape
+that group. Other platforms only guarantee cancellation of the direct process.
+File fences do not accept timeout or interrupt attributes. Standalone `cd`
+remains an internal directory operation, not a shell subprocess.
+
+Adding `interrupt="ctrl-c"` retains the existing intentional timed-interrupt
+mode, rather than a hard deadline. Walkthrough export uses recorded results
+and does not execute commands again.
+
+## Timed interruption and planned scripted interactive sessions
+
+> Timed Ctrl-C interruption is implemented on supported Unix platforms.
+> Scripted interactive sessions below remain a design proposal.
 
 Some walkthrough commands start a server or enter an interactive prompt and do
 not exit on their own. CHANGE-017 will let a trusted lab run these unattended,
@@ -502,7 +592,7 @@ go run . web -port 8081 webui -api_server_address http://localhost:8081/api api 
 ```
 ````
 
-**Proposed behavior:** start the command, capture its output for up to ten
+**Behavior:** start the command, capture its output for up to ten
 seconds, send Ctrl+C to its process group, wait briefly for shutdown, and
 terminate remaining child processes if necessary. A command that exits
 normally before the deadline keeps its actual result. A successful planned
