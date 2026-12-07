@@ -10,10 +10,14 @@ pkgs.mkShell {
   nativeBuildInputs = with pkgs; [
     asciinema
     asciinema-agg
+
     go
-    # git
     jq
     nodejs_22
+
+    python313
+    python313Packages.pip
+
     oh-my-zsh
     tmux
     tmuxLayout

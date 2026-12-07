@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// LabCommand is a terminal-enabled shell fence in a Markdown lab.
+// LabCommand is a shell command or file write in a Markdown lab.
 type LabCommand struct {
 	Script         string
 	Step           string
@@ -40,6 +40,10 @@ var (
 	destAttr      = regexp.MustCompile(`(?:^|\s)file="([^"]+)"(?:\s|$)`)
 	overwriteAttr = regexp.MustCompile(`(?:^|\s)overwrite=(?:"true"|true)(?:\s|$)`)
 )
+
+func activeFence(attrs string) bool {
+	return terminalAttr.MatchString(attrs) || destAttr.MatchString(attrs)
+}
 
 func fenceAttrs(m []string) string {
 	if len(m) < 5 {
@@ -96,7 +100,7 @@ func ParseLab(data []byte) ([]LabCommand, error) {
 			step = m[1]
 		}
 		match := fenceStart.FindStringSubmatch(line)
-		if match == nil || !terminalAttr.MatchString(fenceAttrs(match)) {
+		if match == nil || !activeFence(fenceAttrs(match)) {
 			offset += len(line)
 			continue
 		}
@@ -121,13 +125,11 @@ func ParseLab(data []byte) ([]LabCommand, error) {
 		language := match[2]
 		attrs := fenceAttrs(match)
 		c := LabCommand{Script: script, Step: step, Line: i + 1, Start: openingOffset, End: scriptStart, Opening: line, Language: language}
-		if language != "bash" && language != "sh" {
-			m := destAttr.FindStringSubmatch(attrs)
-			if m == nil {
-				return nil, fmt.Errorf("line %d: source fence %q requires file= destination", i+1, language)
-			}
+		if m := destAttr.FindStringSubmatch(attrs); m != nil {
 			c.File = m[1]
 			c.Overwrite = overwriteAttr.MatchString(attrs)
+		} else if language != "bash" && language != "sh" {
+			return nil, fmt.Errorf("line %d: source fence %q requires file= destination", i+1, language)
 		}
 		if err := parseInterrupt(attrs, &c); err != nil {
 			return nil, fmt.Errorf("line %d: %w", c.Line, err)

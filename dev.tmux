@@ -29,9 +29,9 @@ tmux has-session -t "$SESSION" 2>/dev/null
 
 # Create new sessions [Optional: ZSH default shell]
 if [ $? != 0 ]; then
-  tmux new-session -d -s "$SESSION" "$SHELL_CMD"
-  tmux split-window -h -t "$SESSION" "$SHELL_CMD"
-  tmux split-window -v -t "$SESSION" "$SHELL_CMD"
+  tmux new-session -d -s "$SESSION"  #  "$SHELL_CMD"
+  tmux split-window -h -t "$SESSION" #  "$SHELL_CMD"
+  tmux split-window -v -t "$SESSION" #  "$SHELL_CMD"
 
   # Optional: Send terminal command to a pane if needed
   # tmux send-keys -t "$SESSION":0.0 "ls" C-m
