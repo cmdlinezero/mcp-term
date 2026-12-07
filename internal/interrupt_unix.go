@@ -4,6 +4,7 @@ package internal
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"syscall"
 	"time"
@@ -76,4 +77,17 @@ func executeTimed(ctx context.Context, c LabCommand, cwd string) CommandLog {
 		e.CompletionReason = reason
 	}
 	return e
+}
+
+// Cancel the shell process group, not just the shell, on a hard deadline.
+func configureLabCancellation(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 2 * time.Second
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if err == syscall.ESRCH {
+			return os.ErrProcessDone
+		}
+		return err
+	}
 }

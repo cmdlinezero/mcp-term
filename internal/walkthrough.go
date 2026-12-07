@@ -105,6 +105,9 @@ func ParseWalkthrough(data []byte, entries []CommandLog, logPath string) ([]Walk
 				} else if m[2] != "bash" && m[2] != "sh" {
 					return nil, fmt.Errorf("line %d: source block requires file=", startLine)
 				}
+				if err := parseInterrupt(fenceAttrs(m), &LabCommand{File: sourceFile}); err != nil {
+					return nil, fmt.Errorf("line %d: %w", startLine, err)
+				}
 				if normalizeLabScript(expected) != normalizeLabScript(recordedScript(e)) {
 					return nil, fmt.Errorf("line %d: command text differs from recorded execution %q", startLine, id[1])
 				}
