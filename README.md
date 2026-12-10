@@ -442,7 +442,10 @@ match the recorded command; mismatches fail rather than misrepresent execution.
 
 Nonterminal fenced blocks (such as Mermaid and hints), Hugo shortcodes, and YAML
 front matter are omitted. This is a plain-terminal interpretation, not a full
-Markdown renderer. The cast is read-only; no commands are executed. Output is
+Markdown renderer. Inline code spans preserve literal characters such as
+underscores and asterisks (for example, `MODEL_PROVIDER` and `__init__`);
+ordinary identifiers also retain underscores. Paired prose emphasis markers
+are simplified. The cast is read-only; no commands are executed. Output is
 created exclusively and existing files are never overwritten.
 
 Exit-code markers are omitted from both raw and lab-aware casts by default. Use `--show-exit-code` with `export-asciinema` to display them when demonstrating failures.

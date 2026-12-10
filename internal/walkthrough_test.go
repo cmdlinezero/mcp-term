@@ -400,3 +400,37 @@ func TestMultilineContinuationAndCalloutWrap(t *testing.T) {
 		}
 	}
 }
+
+func TestWalkthroughInlineLiterals(t *testing.T) {
+	cases := []struct{ input, want string }{
+		{"Use `MODEL_PROVIDER` and `GOOGLE_API_KEY`.", "Use MODEL_PROVIDER and GOOGLE_API_KEY."},
+		{"`__init__` `my_file.go` `a*b`", "__init__ my_file.go a*b"},
+		{"MODEL_PROVIDER and my_file.go", "MODEL_PROVIDER and my_file.go"},
+		{"_italic text_ and **bold text**", "italic text and bold text"},
+		{"``a`b_c`` and `x[y](z)`", "a`b_c and x[y](z)"},
+		{"[documentation](https://example.org) and `x_y`", "documentation and x_y"},
+		{"a * b and trailing_", "a * b and trailing_"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.input, func(t *testing.T) {
+			e := sampleCastRecord()
+			e.Command = "sh"
+			e.Args = []string{"-c", "echo hello"}
+			lab := tc.input + "\n```bash {terminal=true file-id=\"session.jsonl\" command-id=\"abc\"}\necho hello\n```\n"
+			items, err := ParseWalkthrough([]byte(lab), []CommandLog{e}, "session.jsonl")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if items[0].Text != tc.want {
+				t.Fatalf("got %q, want %q", items[0].Text, tc.want)
+			}
+			var b bytes.Buffer
+			if err := WriteWalkthroughCast(&b, items); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(castVisibleText(t, b.Bytes()), tc.want) {
+				t.Fatalf("cast missing %q", tc.want)
+			}
+		})
+	}
+}

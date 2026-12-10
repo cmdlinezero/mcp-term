@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -27,9 +28,93 @@ var (
 	typingAttribute = regexp.MustCompile(`(?:^|\s)typing="?([0-9]+(?:ms|s))"?`)
 	boundFile       = regexp.MustCompile(`(?:^|\s)file-id="([^"]+)"`)
 	markdownLink    = regexp.MustCompile(`\[([^]]+)\]\([^)]+\)`)
-	markdownInline  = regexp.MustCompile("[`*_]")
 	listPrefix      = regexp.MustCompile(`^\s*(?:[-*+]\s+|[0-9]+\.\s+)`)
 )
+
+// renderInline protects code spans before simplifying prose markup.
+// This is intentionally a lightweight, single-line renderer, not CommonMark.
+func renderInline(s string) string {
+	var out strings.Builder
+	start := 0
+	for i := 0; i < len(s); {
+		if s[i] != '`' {
+			i++
+			continue
+		}
+		end := i + 1
+		for end < len(s) && s[end] == '`' {
+			end++
+		}
+		close := end
+		for close < len(s) {
+			if s[close] != '`' {
+				close++
+				continue
+			}
+			j := close + 1
+			for j < len(s) && s[j] == '`' {
+				j++
+			}
+			if j-close == end-i {
+				break
+			}
+			close = j
+		}
+		if close == len(s) {
+			i = end
+			continue
+		}
+		out.WriteString(renderProse(s[start:i]))
+		out.WriteString(s[end:close])
+		i = close + end - i
+		start = i
+	}
+	out.WriteString(renderProse(s[start:]))
+	return out.String()
+}
+
+// Strip paired emphasis delimiters only at word boundaries. Preserve literal
+// underscores and asterisks within identifiers and unmatched punctuation.
+func renderProse(s string) string {
+	s = markdownLink.ReplaceAllString(s, "$1")
+	r := []rune(s)
+	word := func(c rune) bool { return unicode.IsLetter(c) || unicode.IsNumber(c) }
+	var out strings.Builder
+	for i := 0; i < len(r); {
+		c := r[i]
+		if c != '*' && c != '_' {
+			out.WriteRune(c)
+			i++
+			continue
+		}
+		end := i + 1
+		for end < len(r) && r[end] == c {
+			end++
+		}
+		if (i == 0 || !word(r[i-1])) && end < len(r) && !unicode.IsSpace(r[end]) && end-i <= 3 {
+			for j := end; j < len(r); {
+				if r[j] != c {
+					j++
+					continue
+				}
+				k := j + 1
+				for k < len(r) && r[k] == c {
+					k++
+				}
+				if k-j == end-i && j > end && !unicode.IsSpace(r[j-1]) && (k == len(r) || !word(r[k])) {
+					out.WriteString(renderProse(string(r[end:j])))
+					end = k
+					goto next
+				}
+				j = k
+			}
+		}
+		out.WriteString(string(r[i:end]))
+	next:
+		i = end
+	}
+	return out.String()
+}
 
 // ParseWalkthrough reads the presentation order from Markdown. Nonterminal code,
 // Hugo shortcodes and front matter are not displayed in the terminal cast.
@@ -146,8 +231,7 @@ func ParseWalkthrough(data []byte, entries []CommandLog, logPath string) ([]Walk
 		if kind != "task" {
 			trim = listPrefix.ReplaceAllString(trim, "")
 		}
-		trim = markdownLink.ReplaceAllString(trim, "$1")
-		trim = markdownInline.ReplaceAllString(trim, "")
+		trim = renderInline(trim)
 		if trim != "" {
 			items = append(items, WalkthroughItem{Text: trim, Kind: kind})
 		}
