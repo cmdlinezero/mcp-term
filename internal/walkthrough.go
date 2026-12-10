@@ -20,7 +20,7 @@ type WalkthroughItem struct {
 	TypingDelay time.Duration
 	TypingSet   bool // True when Markdown explicitly sets typing, including 0s.
 	SourceFile  string
-	Kind        string // step, task, narration, info, warn, hint
+	Kind        string // step, task, narration, paragraph, info, warn, hint
 }
 
 var (
@@ -32,7 +32,7 @@ var (
 )
 
 // renderInline protects code spans before simplifying prose markup.
-// This is intentionally a lightweight, single-line renderer, not CommonMark.
+// This is intentionally a lightweight inline renderer, not CommonMark.
 func renderInline(s string) string {
 	var out strings.Builder
 	start := 0
@@ -135,6 +135,17 @@ func ParseWalkthrough(data []byte, entries []CommandLog, logPath string) ([]Walk
 	var opening string
 	var script []string
 	startLine := 0
+	var paragraph []string
+	flushParagraph := func() {
+		if len(paragraph) == 0 {
+			return
+		}
+		text := renderInline(strings.Join(paragraph, ""))
+		if text != "" {
+			items = append(items, WalkthroughItem{Text: text, Kind: "paragraph"})
+		}
+		paragraph = nil
+	}
 	for i, line := range lines {
 		trim := strings.TrimSpace(line)
 		if front {
@@ -144,6 +155,7 @@ func ParseWalkthrough(data []byte, entries []CommandLog, logPath string) ([]Walk
 			continue
 		}
 		if !inFence && strings.HasPrefix(trim, "```") {
+			flushParagraph()
 			inFence = true
 			fenceMarker = "```"
 			opening = trim
@@ -215,12 +227,34 @@ func ParseWalkthrough(data []byte, entries []CommandLog, logPath string) ([]Walk
 			continue
 		}
 		if match := stepStart.FindStringSubmatch(line); match != nil {
+			flushParagraph()
 			items = append(items, WalkthroughItem{Text: "\n=== " + match[1] + " ===\n", Kind: "step"})
 			continue
 		}
 		if trim == "" || strings.HasPrefix(trim, "{{<") || strings.HasPrefix(trim, "<!--") || strings.HasPrefix(trim, "-->") {
+			flushParagraph()
 			continue
 		}
+		// Keep structural lines separate; only ordinary prose is reflowed.
+		structural := strings.HasPrefix(trim, "#") || listPrefix.MatchString(trim) ||
+			strings.Contains(trim, "|") ||
+			strings.HasPrefix(trim, ">") || strings.HasPrefix(trim, "~~~") ||
+			strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") ||
+			trim == "---" || trim == "***" || trim == "___"
+		if !structural {
+			if len(paragraph) > 0 && !strings.HasSuffix(paragraph[len(paragraph)-1], "\n") {
+				paragraph = append(paragraph, " ")
+			}
+			raw := strings.TrimSuffix(line, "\r")
+			if strings.HasSuffix(raw, "  ") {
+				trim += "\n"
+			} else if strings.HasSuffix(raw, "\\") {
+				trim = strings.TrimSuffix(trim, "\\") + "\n"
+			}
+			paragraph = append(paragraph, trim)
+			continue
+		}
+		flushParagraph()
 		kind := "narration"
 		if strings.HasPrefix(trim, "### ") {
 			kind = "task"
@@ -236,6 +270,7 @@ func ParseWalkthrough(data []byte, entries []CommandLog, logPath string) ([]Walk
 			items = append(items, WalkthroughItem{Text: trim, Kind: kind})
 		}
 	}
+	flushParagraph()
 	if inFence {
 		return nil, fmt.Errorf("line %d: unclosed code fence", startLine)
 	}
@@ -329,6 +364,8 @@ func WriteWalkthroughCastPolished(w io.Writer, items []WalkthroughItem, theme st
 		if item.Record == nil {
 			text := item.Text
 			switch item.Kind {
+			case "paragraph":
+				text = wrapCallout(strings.TrimSuffix(text, "\n"), 100)
 			case "info", "warn", "hint":
 				prefix, color := "INFO", "\x1b[32m"
 				if item.Kind == "warn" {
